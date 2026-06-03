@@ -27,7 +27,7 @@ Works on every HA flavor (HAOS, Supervised, Container, Core) because it's a pure
 ### 1. On myEKZ
 
 1. Log into [my.ekz.ch](https://my.ekz.ch) and enable **15-minute granular data** under account settings. Without this, EKZ only exposes hourly values, which is too coarse for per-interval cost math.
-2. Grab your **installation ID** from the URL bar while logged in (it's the numeric segment in the path).
+2. Find your **installation ID** (the numeric ID for your meter/contract): go to [my.ekz.ch/verbrauch/](https://my.ekz.ch/verbrauch/) and pick your meter from the **"Anlage"** selector — the Anlage value _is_ the installation ID.
 
 ### 2. In Home Assistant
 
@@ -36,7 +36,7 @@ Works on every HA flavor (HAOS, Supervised, Container, Core) because it's a pure
 3. **Settings → Devices & Services → + Add Integration → "EKZ Smart Meter"**, and fill in:
    - **myEKZ username / password**
    - **TOTP secret**: leave blank unless you have 2FA enabled on myEKZ. If you do, set up an authenticator app under your myEKZ security settings, click the "can't scan QR code" link during setup, and paste the revealed base32 string (looks like `AAAA BBBB CCCC DDDD ...`) here. Spaces between groups are fine. This mirrors how [ekzexport](https://github.com/mensi/ekzexport) recommends it.
-   - **Installation ID**: the number you grabbed from the myEKZ URL.
+   - **Installation ID**: the "Anlage" value from step 2 of [On myEKZ](#1-on-myekz) above.
    - **Tariffs** _(optional)_: leave empty to skip the CHF cost statistic. To record costs, pick one or more tariff names from the dropdown; see [Tariffs](#tariffs-optional-for-the-chf-cost-statistic) below for how to pick the right one(s).
    - **Time of day to run import** (default `07:00`, HA local time). EKZ publishes once per day with a 1–2 day lag, so daily is plenty.
    - **Jitter window in minutes** (default `30`). The real run fires at a random offset in `[0, jitter]` after the scheduled time, so not every install of this integration hammers EKZ's API at exactly 07:00.
