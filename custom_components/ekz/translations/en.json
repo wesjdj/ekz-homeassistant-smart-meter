@@ -17,23 +17,32 @@
       },
       "reconfigure": {
         "title": "Update EKZ credentials",
-        "description": "Update your myEKZ login. The password is not prefilled; leave it blank to keep the saved password, or enter a replacement. To replace the TOTP seed, enter the Base32 setup secret from myEKZ, not a six-digit code. Leave the TOTP field blank to keep the saved secret. Select Clear saved TOTP secret only after disabling authenticator-based 2FA at myEKZ. SMS codes cannot be entered here. Home Assistant reloads the entry and the next import checks the credentials.",
+        "description": "Update your myEKZ login. The password is not prefilled; leave it blank to keep the saved password, or enter a replacement. To replace the TOTP seed, enter the Base32 setup secret from myEKZ, not a six-digit code. Leave the TOTP field blank to keep the saved secret. Select Clear saved TOTP secret only after disabling authenticator-based 2FA at myEKZ. SMS challenges are handled separately when an import needs a code.",
         "data": {
           "username": "myEKZ username",
           "password": "New myEKZ password (optional)",
           "totp_secret": "New TOTP setup secret (optional)",
           "clear_totp_secret": "Clear saved TOTP secret"
         }
+      },
+      "reauth": {
+        "title": "Enter myEKZ SMS code",
+        "description": "myEKZ sent an SMS code for the import currently waiting to log in. Enter only that code; your saved username and password will be reused. The import resumes after you submit the code. Enter it within five minutes; if it expires, run the import again for a fresh code.",
+        "data": {
+          "sms_code": "SMS code"
+        }
       }
     },
     "error": {
       "auth": "Could not log in to myEKZ with these credentials. Check username, password, TOTP secret, and installation ID.",
       "invalid_totp": "TOTP secret isn't valid base32. It should only contain letters A-Z and digits 2-7 (spaces between groups are fine). During the myEKZ 2FA setup, click 'can't scan QR code' to reveal this base32 string.",
-      "totp_secret_conflict": "Enter a new TOTP secret or select Clear saved TOTP secret, not both."
+      "totp_secret_conflict": "Enter a new TOTP secret or select Clear saved TOTP secret, not both.",
+      "invalid_sms_code": "Enter the SMS code sent by myEKZ."
     },
     "abort": {
       "already_configured": "This installation ID is already configured.",
-      "reconfigure_successful": "Credentials updated. Home Assistant will reload the EKZ integration."
+      "reconfigure_successful": "Credentials updated. Home Assistant will reload the EKZ integration.",
+      "sms_not_pending": "No EKZ SMS login is waiting for a code. Run an import to request a new SMS code."
     }
   },
   "options": {

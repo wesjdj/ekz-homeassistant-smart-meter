@@ -10,13 +10,28 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+from contextlib import contextmanager
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    TypeVar,
+)
+from unittest.mock import patch
 
 import requests
+from ekzexport import session as ekzexport_session
 from ekzexport.session import Session
 from ekzexport.timeutil import UTC_TZ, ZRH_TZ, parse_api_timestamp
-
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import (
     async_add_external_statistics,
@@ -65,6 +80,16 @@ T = TypeVar("T")
 _RETRY_ATTEMPTS = 4
 _RETRY_BASE_DELAY = 2.0
 _RETRY_MAX_DELAY = 30.0
+_SMS_CODE_TIMEOUT_SECONDS = 300
+_EKZ_SESSION_LOCK = threading.Lock()
+
+
+@dataclass
+class _PendingSmsCode:
+    """A code requested by ekzexport's blocking SMS login prompt."""
+
+    ready: threading.Event = dataclass_field(default_factory=threading.Event)
+    code: Optional[str] = None
 
 
 def _retry_with_backoff(func: Callable[[], T], label: str) -> T:
@@ -252,6 +277,8 @@ class EkzImporter:
         self.hass = hass
         self.entry = entry
         self._lock = asyncio.Lock()
+        self._sms_code_lock = threading.Lock()
+        self._pending_sms_code: Optional[_PendingSmsCode] = None
 
     def _cfg(self, key: str, default: Any = None) -> Any:
         return self.entry.options.get(key, self.entry.data.get(key, default))
@@ -262,6 +289,79 @@ class EkzImporter:
         from .tariffs import normalize_tariff_names
 
         return normalize_tariff_names(self._cfg(CONF_TARIFF_NAMES))
+
+    @property
+    def sms_code_pending(self) -> bool:
+        """Whether an import is currently waiting for an SMS code."""
+        with self._sms_code_lock:
+            return bool(
+                self._pending_sms_code
+                and not self._pending_sms_code.ready.is_set()
+            )
+
+    def submit_sms_code(self, code: str) -> bool:
+        """Pass a code from the reauth flow to the waiting import thread."""
+        code = code.strip()
+        if not code:
+            return False
+        with self._sms_code_lock:
+            pending = self._pending_sms_code
+            if pending is None or pending.ready.is_set():
+                return False
+            pending.code = code
+            pending.ready.set()
+            return True
+
+    def _start_sms_reauth(self, pending: _PendingSmsCode) -> None:
+        """Start HA's code-only reauth flow on the event-loop thread."""
+        with self._sms_code_lock:
+            if self._pending_sms_code is not pending:
+                return
+        self.entry.async_start_reauth(self.hass)
+
+    def _request_sms_code(self, _prompt: str) -> str:
+        """Bridge ekzexport's console prompt to a Home Assistant reauth flow."""
+        pending = _PendingSmsCode()
+        with self._sms_code_lock:
+            if self._pending_sms_code is not None:
+                raise RuntimeError("An EKZ SMS-code challenge is already pending")
+            self._pending_sms_code = pending
+
+        try:
+            self.hass.loop.call_soon_threadsafe(self._start_sms_reauth, pending)
+            _LOGGER.info(
+                "EKZ: myEKZ requested SMS 2FA; enter the code in Home Assistant "
+                "within %d seconds.",
+                _SMS_CODE_TIMEOUT_SECONDS,
+            )
+            if not pending.ready.wait(_SMS_CODE_TIMEOUT_SECONDS):
+                raise TimeoutError("Timed out waiting for an EKZ SMS code in Home Assistant")
+            if not pending.code:
+                raise RuntimeError("No EKZ SMS code was provided")
+            return pending.code
+        finally:
+            with self._sms_code_lock:
+                if self._pending_sms_code is pending:
+                    self._pending_sms_code = None
+
+    @contextmanager
+    def _session(
+        self, username: str, password: str, totp: str
+    ) -> Iterator[Session]:
+        """Create an ekzexport session with SMS prompts routed through HA.
+
+        ekzexport currently calls Python's ``input()`` for SMS-based 2FA. Patch
+        that module global only while this session is active, and serialize EKZ
+        sessions so simultaneous config entries cannot swap prompt handlers.
+        """
+        with _EKZ_SESSION_LOCK:
+            with patch.object(
+                ekzexport_session, "input", self._request_sms_code, create=True
+            ):
+                with Session(
+                    username, password, token=totp, login_immediately=True
+                ) as session:
+                    yield session
 
     async def async_run(self, _now: Any = None) -> None:
         if self._lock.locked():
@@ -381,15 +481,14 @@ class EkzImporter:
 
     # Blocking helpers run in an executor thread ---------------------------------
 
-    @staticmethod
     def _blocking_earliest_date(
-        username: str, password: str, totp: str, installation_id: str
+        self, username: str, password: str, totp: str, installation_id: str
     ) -> Optional[dt.date]:
-        with Session(username, password, token=totp, login_immediately=True) as session:
+        with self._session(username, password, totp) as session:
             return _earliest_ekz_15min_date(session, installation_id)
 
-    @staticmethod
     def _blocking_fetch_everything(
+        self,
         username: str,
         password: str,
         totp: str,
@@ -399,5 +498,5 @@ class EkzImporter:
         date_to: dt.date,
     ) -> Tuple[Dict[dt.datetime, Dict[str, float]], int]:
         rates = _fetch_tariff_rates(tariffs, date_from, date_to) if tariffs else None
-        with Session(username, password, token=totp, login_immediately=True) as session:
+        with self._session(username, password, totp) as session:
             return _fetch_hourly_buckets(session, installation_id, date_from, date_to, rates)

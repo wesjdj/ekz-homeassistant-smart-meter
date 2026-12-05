@@ -11,6 +11,7 @@ CONF_RUN_AT_TIME = "run_at_time"
 CONF_JITTER_MINUTES = "jitter_minutes"
 CONF_MAX_BACKFILL_DAYS = "max_backfill_days"
 CONF_CLEAR_TOTP_SECRET = "clear_totp_secret"
+CONF_SMS_CODE = "sms_code"
 
 # EKZ publishes consumption data once per day, so running once daily is plenty.
 # Default time is 07:00 local: late enough that yesterday's data is reliably

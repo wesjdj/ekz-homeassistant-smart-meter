@@ -29,6 +29,7 @@ from .const import (
     CONF_MAX_BACKFILL_DAYS,
     CONF_PASSWORD,
     CONF_RUN_AT_TIME,
+    CONF_SMS_CODE,
     CONF_TARIFF_NAMES,
     CONF_TOTP_SECRET,
     CONF_USERNAME,
@@ -113,6 +114,39 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Initial setup via UI."""
 
     VERSION = 1
+
+    async def async_step_reauth(
+        self, user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Accept the SMS code for the login attempt already in progress."""
+        entry = self._get_reauth_entry()
+        importer = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if importer is None or not importer.sms_code_pending:
+            return self.async_abort(reason="sms_not_pending")
+
+        errors: Dict[str, str] = {}
+        if user_input is not None and CONF_SMS_CODE in user_input:
+            sms_code = user_input.get(CONF_SMS_CODE, "").strip()
+            if not sms_code:
+                errors[CONF_SMS_CODE] = "invalid_sms_code"
+            elif importer.submit_sms_code(sms_code):
+                # The importing thread is blocked inside ekzexport's SMS prompt;
+                # releasing it resumes that login without re-entering credentials.
+                return self.async_abort(reason="reauth_successful")
+            else:
+                return self.async_abort(reason="sms_not_pending")
+
+        return self.async_show_form(
+            step_id="reauth",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_SMS_CODE): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
+            errors=errors,
+        )
 
     async def async_step_user(self, user_input: Optional[Dict[str, Any]] = None) -> FlowResult:
         # NOTE: we intentionally don't do a live myEKZ login here. myEKZ's TOTP
