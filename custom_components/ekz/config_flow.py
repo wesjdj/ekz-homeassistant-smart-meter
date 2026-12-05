@@ -1,6 +1,7 @@
 """Config flow for the EKZ Smart Meter integration."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import logging
@@ -8,7 +9,6 @@ import re
 from typing import Any, Dict, Optional
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
@@ -17,15 +17,20 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
     TimeSelector,
 )
 
 from .const import (
+    CONF_CLEAR_TOTP_SECRET,
     CONF_INSTALLATION_ID,
     CONF_JITTER_MINUTES,
     CONF_MAX_BACKFILL_DAYS,
     CONF_PASSWORD,
     CONF_RUN_AT_TIME,
+    CONF_SMS_CODE,
     CONF_TARIFF_NAMES,
     CONF_TOTP_SECRET,
     CONF_USERNAME,
@@ -111,6 +116,77 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    async def async_step_reauth(
+        self, user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Accept the SMS code for the login attempt already in progress."""
+        entry = self._get_reauth_entry()
+        importer = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if importer is None:
+            return self.async_abort(reason="sms_not_pending")
+
+        errors: Dict[str, str] = {}
+        if user_input is not None and CONF_SMS_CODE in user_input:
+            sms_code = user_input.get(CONF_SMS_CODE, "").strip()
+            if not sms_code:
+                errors[CONF_SMS_CODE] = "invalid_sms_code"
+            elif login_result := importer.submit_sms_code(sms_code):
+                if not await asyncio.shield(login_result):
+                    return self._show_reauth_menu()
+                # The importing thread is blocked inside ekzexport's SMS prompt;
+                # releasing it resumes that login without re-entering credentials.
+                return self.async_abort(reason="reauth_successful")
+            else:
+                return self._show_reauth_menu()
+
+        if not importer.sms_code_pending:
+            return self._show_reauth_menu()
+
+        return self._show_sms_code_form(errors)
+
+    async def async_step_reauth_run_import(
+        self, _user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Start an import so myEKZ can send a fresh SMS code."""
+        entry = self._get_reauth_entry()
+        importer = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if importer is None:
+            return self.async_abort(reason="sms_not_pending")
+        if not importer.sms_code_pending:
+            self.hass.async_create_background_task(
+                importer.async_run(), name=f"ekz-reauth-import-{entry.entry_id}"
+            )
+        return self._show_sms_code_form()
+
+    async def async_step_reauth_cancel(
+        self, _user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Close the SMS reauthentication prompt."""
+        return self.async_abort(reason="reauth_cancelled")
+
+    def _show_reauth_menu(self) -> FlowResult:
+        """Offer a button to start a fresh import when no code is pending."""
+        return self.async_show_menu(
+            step_id="reauth",
+            menu_options=["reauth_run_import", "reauth_cancel"],
+        )
+
+    def _show_sms_code_form(
+        self, errors: Optional[Dict[str, str]] = None
+    ) -> FlowResult:
+        """Show the code-only form while an import waits for SMS 2FA."""
+        return self.async_show_form(
+            step_id="reauth",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_SMS_CODE): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
+            errors=errors,
+        )
+
     async def async_step_user(self, user_input: Optional[Dict[str, Any]] = None) -> FlowResult:
         # NOTE: we intentionally don't do a live myEKZ login here. myEKZ's TOTP
         # is single-use per 30-second window, and the coordinator's first real
@@ -139,6 +215,64 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="user", data_schema=_user_schema(user_input), errors=errors
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Update myEKZ credentials without removing the config entry."""
+        entry = self._get_reconfigure_entry()
+        errors: Dict[str, str] = {}
+
+        if user_input is not None:
+            try:
+                totp_secret = _normalize_totp_secret(
+                    user_input.get(CONF_TOTP_SECRET, "")
+                )
+            except ValueError as exc:
+                _LOGGER.warning("EKZ TOTP secret rejected: %s", exc)
+                errors[CONF_TOTP_SECRET] = "invalid_totp"
+            else:
+                clear_totp_secret = user_input.get(CONF_CLEAR_TOTP_SECRET, False)
+                if clear_totp_secret and totp_secret:
+                    errors[CONF_CLEAR_TOTP_SECRET] = "totp_secret_conflict"
+                else:
+                    updated_data = {
+                        **entry.data,
+                        CONF_USERNAME: user_input[CONF_USERNAME],
+                    }
+                    if password := user_input.get(CONF_PASSWORD):
+                        updated_data[CONF_PASSWORD] = password
+                    if clear_totp_secret:
+                        updated_data.pop(CONF_TOTP_SECRET, None)
+                    elif totp_secret:
+                        updated_data[CONF_TOTP_SECRET] = totp_secret
+
+                    # Do not attempt a login here: TOTP codes are time-sensitive,
+                    # and SMS challenges cannot be answered by a config flow.
+                    # The reloaded import is the authoritative credential check.
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data=updated_data,
+                        reason="reconfigure_successful",
+                    )
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")
+                ): str,
+                vol.Optional(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_TOTP_SECRET): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_CLEAR_TOTP_SECRET, default=False): bool,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
         )
 
     @staticmethod
