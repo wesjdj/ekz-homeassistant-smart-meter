@@ -14,14 +14,26 @@
           "jitter_minutes": "Random jitter window after that time (minutes)",
           "max_backfill_days": "Max days to backfill on first run (0 = auto-detect earliest EKZ date)"
         }
+      },
+      "reconfigure": {
+        "title": "Update EKZ credentials",
+        "description": "Update your myEKZ login. The password is not prefilled; leave it blank to keep the saved password, or enter a replacement. To replace the TOTP seed, enter the Base32 setup secret from myEKZ, not a six-digit code. Leave the TOTP field blank to keep the saved secret. Select Clear saved TOTP secret only after disabling authenticator-based 2FA at myEKZ. SMS codes cannot be entered here. Home Assistant reloads the entry and the next import checks the credentials.",
+        "data": {
+          "username": "myEKZ username",
+          "password": "New myEKZ password (optional)",
+          "totp_secret": "New TOTP setup secret (optional)",
+          "clear_totp_secret": "Clear saved TOTP secret"
+        }
       }
     },
     "error": {
       "auth": "Could not log in to myEKZ with these credentials. Check username, password, TOTP secret, and installation ID.",
-      "invalid_totp": "TOTP secret isn't valid base32. It should only contain letters A-Z and digits 2-7 (spaces between groups are fine). During the myEKZ 2FA setup, click 'can't scan QR code' to reveal this base32 string."
+      "invalid_totp": "TOTP secret isn't valid base32. It should only contain letters A-Z and digits 2-7 (spaces between groups are fine). During the myEKZ 2FA setup, click 'can't scan QR code' to reveal this base32 string.",
+      "totp_secret_conflict": "Enter a new TOTP secret or select Clear saved TOTP secret, not both."
     },
     "abort": {
-      "already_configured": "This installation ID is already configured."
+      "already_configured": "This installation ID is already configured.",
+      "reconfigure_successful": "Credentials updated. Home Assistant will reload the EKZ integration."
     }
   },
   "options": {

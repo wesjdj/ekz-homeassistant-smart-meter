@@ -14,14 +14,26 @@
           "jitter_minutes": "Zufälliges Zeitfenster nach der Uhrzeit (Minuten)",
           "max_backfill_days": "Maximale Tage für den erstmaligen Rückimport (0 = frühestes EKZ-Datum automatisch ermitteln)"
         }
+      },
+      "reconfigure": {
+        "title": "EKZ-Anmeldedaten aktualisieren",
+        "description": "Aktualisieren Sie die myEKZ-Anmeldung. Das Passwort wird nicht vorbefüllt; lassen Sie das Feld leer, um das gespeicherte Passwort beizubehalten, oder geben Sie ein neues ein. Zum Ersetzen des TOTP-Schlüssels den Base32-Einrichtungsschlüssel von myEKZ eingeben, keinen sechsstelligen Code. TOTP-Feld leer lassen, um den gespeicherten Schlüssel beizubehalten. Gespeicherten TOTP-Schlüssel nur löschen, nachdem authenticatorbasierte 2FA bei myEKZ deaktiviert wurde. SMS-Codes können hier nicht eingegeben werden. Home Assistant lädt den Eintrag neu; der nächste Import prüft die Anmeldedaten.",
+        "data": {
+          "username": "myEKZ-Benutzername",
+          "password": "Neues myEKZ-Passwort (optional)",
+          "totp_secret": "Neuer TOTP-Einrichtungsschlüssel (optional)",
+          "clear_totp_secret": "Gespeicherten TOTP-Schlüssel löschen"
+        }
       }
     },
     "error": {
       "auth": "Anmeldung bei myEKZ mit diesen Daten fehlgeschlagen. Bitte Benutzername, Passwort, TOTP-Schlüssel und Installations-ID prüfen.",
-      "invalid_totp": "Der TOTP-Schlüssel ist kein gültiges Base32. Zulässig sind nur die Buchstaben A–Z und die Ziffern 2–7 (Leerzeichen zwischen Gruppen sind ok). Klicken Sie während der myEKZ-2FA-Einrichtung auf «QR-Code kann nicht gescannt werden», um diesen Base32-Code anzuzeigen."
+      "invalid_totp": "Der TOTP-Schlüssel ist kein gültiges Base32. Zulässig sind nur die Buchstaben A–Z und die Ziffern 2–7 (Leerzeichen zwischen Gruppen sind ok). Klicken Sie während der myEKZ-2FA-Einrichtung auf «QR-Code kann nicht gescannt werden», um diesen Base32-Code anzuzeigen.",
+      "totp_secret_conflict": "Geben Sie einen neuen TOTP-Schlüssel ein oder aktivieren Sie «Gespeicherten TOTP-Schlüssel löschen», nicht beides."
     },
     "abort": {
-      "already_configured": "Diese Installations-ID ist bereits eingerichtet."
+      "already_configured": "Diese Installations-ID ist bereits eingerichtet.",
+      "reconfigure_successful": "Anmeldedaten aktualisiert. Home Assistant lädt die EKZ-Integration neu."
     }
   },
   "options": {

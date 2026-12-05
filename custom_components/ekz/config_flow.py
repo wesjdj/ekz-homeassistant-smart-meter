@@ -8,7 +8,6 @@ import re
 from typing import Any, Dict, Optional
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
@@ -17,10 +16,14 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
     TimeSelector,
 )
 
 from .const import (
+    CONF_CLEAR_TOTP_SECRET,
     CONF_INSTALLATION_ID,
     CONF_JITTER_MINUTES,
     CONF_MAX_BACKFILL_DAYS,
@@ -139,6 +142,64 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="user", data_schema=_user_schema(user_input), errors=errors
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Update myEKZ credentials without removing the config entry."""
+        entry = self._get_reconfigure_entry()
+        errors: Dict[str, str] = {}
+
+        if user_input is not None:
+            try:
+                totp_secret = _normalize_totp_secret(
+                    user_input.get(CONF_TOTP_SECRET, "")
+                )
+            except ValueError as exc:
+                _LOGGER.warning("EKZ TOTP secret rejected: %s", exc)
+                errors[CONF_TOTP_SECRET] = "invalid_totp"
+            else:
+                clear_totp_secret = user_input.get(CONF_CLEAR_TOTP_SECRET, False)
+                if clear_totp_secret and totp_secret:
+                    errors[CONF_CLEAR_TOTP_SECRET] = "totp_secret_conflict"
+                else:
+                    updated_data = {
+                        **entry.data,
+                        CONF_USERNAME: user_input[CONF_USERNAME],
+                    }
+                    if password := user_input.get(CONF_PASSWORD):
+                        updated_data[CONF_PASSWORD] = password
+                    if clear_totp_secret:
+                        updated_data.pop(CONF_TOTP_SECRET, None)
+                    elif totp_secret:
+                        updated_data[CONF_TOTP_SECRET] = totp_secret
+
+                    # Do not attempt a login here: TOTP codes are time-sensitive,
+                    # and SMS challenges cannot be answered by a config flow.
+                    # The reloaded import is the authoritative credential check.
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data=updated_data,
+                        reason="reconfigure_successful",
+                    )
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")
+                ): str,
+                vol.Optional(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_TOTP_SECRET): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_CLEAR_TOTP_SECRET, default=False): bool,
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
         )
 
     @staticmethod

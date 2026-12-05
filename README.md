@@ -44,7 +44,9 @@ Works on every HA flavor (HAOS, Supervised, Container, Core) because it's a pure
 
 That's it: the first import kicks off in the background as soon as you submit the form. A multi-year backfill can take a couple of minutes. From then on it runs once a day at the configured time (plus jitter). Data shows up under **Developer Tools → Statistics** (search for `ekz:`).
 
-You can trigger a run at any time via **Developer Tools → Services → `ekz.import_now`**. Useful after changing tariff selection, or when you just want to see data land now. All settings (tariffs, schedule, jitter, backfill cap) are editable via the integration's **Configure** button; no need to re-enter credentials.
+You can trigger a run at any time via **Developer Tools → Actions → `ekz.import_now`**. Useful after changing tariff selection, or when you just want to see data land now. Tariffs, schedule, jitter, and backfill cap are editable via the integration's **Configure** button.
+
+To update myEKZ credentials without deleting the integration, open its entry under **Settings → Devices & Services**, open the entry menu, and select **Reconfigure**. The password is not prefilled; leave it blank to keep the saved password, or enter a replacement. The TOTP field can be left blank to keep the saved secret, or filled with a new Base32 setup secret (not a six-digit code); use **Clear saved TOTP secret** only after disabling authenticator-based 2FA in myEKZ. SMS codes cannot be entered in this flow. Home Assistant reloads the entry and the next import checks the credentials; use `ekz.import_now` to test immediately.
 
 If you enable a tariff on a system that already has consumption history, the next import re-fetches the whole backfill range so the CHF series is populated retroactively, not just from today forward.
 
