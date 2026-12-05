@@ -90,6 +90,7 @@ class _PendingSmsCode:
 
     ready: threading.Event = dataclass_field(default_factory=threading.Event)
     code: Optional[str] = None
+    login_result: Optional[asyncio.Future[bool]] = None
 
 
 def _retry_with_backoff(func: Callable[[], T], label: str) -> T:
@@ -299,25 +300,47 @@ class EkzImporter:
                 and not self._pending_sms_code.ready.is_set()
             )
 
-    def submit_sms_code(self, code: str) -> bool:
-        """Pass a code from the reauth flow to the waiting import thread."""
+    def submit_sms_code(self, code: str) -> Optional[asyncio.Future[bool]]:
+        """Pass a code to the waiting import and return its login result."""
         code = code.strip()
         if not code:
-            return False
+            return None
         with self._sms_code_lock:
             pending = self._pending_sms_code
-            if pending is None or pending.ready.is_set():
-                return False
+            if (
+                pending is None
+                or pending.ready.is_set()
+                or pending.login_result is None
+            ):
+                return None
             pending.code = code
             pending.ready.set()
-            return True
+            return pending.login_result
 
     def _start_sms_reauth(self, pending: _PendingSmsCode) -> None:
         """Start HA's code-only reauth flow on the event-loop thread."""
         with self._sms_code_lock:
             if self._pending_sms_code is not pending:
                 return
+            pending.login_result = self.hass.loop.create_future()
         self.entry.async_start_reauth(self.hass)
+
+    def _resolve_sms_login(self, success: bool) -> None:
+        """Finish the current SMS flow after the EKZ login is checked."""
+        with self._sms_code_lock:
+            pending = self._pending_sms_code
+            if pending is None:
+                return
+            self._pending_sms_code = None
+        self.hass.loop.call_soon_threadsafe(
+            self._set_sms_login_result, pending, success
+        )
+
+    @staticmethod
+    def _set_sms_login_result(pending: _PendingSmsCode, success: bool) -> None:
+        """Resolve the flow's future on Home Assistant's event loop."""
+        if pending.login_result is not None and not pending.login_result.done():
+            pending.login_result.set_result(success)
 
     def _request_sms_code(self, _prompt: str) -> str:
         """Bridge ekzexport's console prompt to a Home Assistant reauth flow."""
@@ -335,14 +358,20 @@ class EkzImporter:
                 _SMS_CODE_TIMEOUT_SECONDS,
             )
             if not pending.ready.wait(_SMS_CODE_TIMEOUT_SECONDS):
+                self._resolve_sms_login(False)
                 raise TimeoutError("Timed out waiting for an EKZ SMS code in Home Assistant")
-            if not pending.code:
-                raise RuntimeError("No EKZ SMS code was provided")
-            return pending.code
-        finally:
             with self._sms_code_lock:
-                if self._pending_sms_code is pending:
-                    self._pending_sms_code = None
+                code = pending.code
+            if not code:
+                self._resolve_sms_login(False)
+                raise RuntimeError("No EKZ SMS code was provided")
+            return code
+        except Exception:
+            with self._sms_code_lock:
+                still_pending = self._pending_sms_code is pending
+            if still_pending and not pending.ready.is_set():
+                self._resolve_sms_login(False)
+            raise
 
     @contextmanager
     def _session(
@@ -358,10 +387,15 @@ class EkzImporter:
             with patch.object(
                 ekzexport_session, "input", self._request_sms_code, create=True
             ):
-                with Session(
-                    username, password, token=totp, login_immediately=True
-                ) as session:
-                    yield session
+                try:
+                    with Session(
+                        username, password, token=totp, login_immediately=True
+                    ) as session:
+                        self._resolve_sms_login(True)
+                        yield session
+                except Exception:
+                    self._resolve_sms_login(False)
+                    raise
 
     async def async_run(self, _now: Any = None) -> None:
         if self._lock.locked():

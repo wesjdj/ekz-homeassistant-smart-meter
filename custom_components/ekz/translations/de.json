@@ -27,9 +27,13 @@
       },
       "reauth": {
         "title": "myEKZ-SMS-Code eingeben",
-        "description": "myEKZ hat für den laufenden Import einen SMS-Code gesendet. Geben Sie nur diesen Code ein; der gespeicherte Benutzername und das Passwort werden wiederverwendet. Nach dem Absenden wird der Import fortgesetzt. Geben Sie den Code innerhalb von fünf Minuten ein; falls er abläuft, starten Sie den Import erneut, um einen neuen Code anzufordern.",
+        "description": "Geben Sie den SMS-Code für den wartenden Import ein. Wenn gerade kein Code angefordert wurde, wählen Sie «Import starten und SMS-Code anfordern»; der gespeicherte Benutzername und das Passwort werden wiederverwendet. Nach dem Absenden wird der Import fortgesetzt. Geben Sie den Code innerhalb von fünf Minuten ein; falls er abläuft, starten Sie den Import erneut, um einen neuen Code anzufordern.",
         "data": {
           "sms_code": "SMS-Code"
+        },
+        "menu_options": {
+          "reauth_run_import": "Import starten und SMS-Code anfordern",
+          "reauth_cancel": "Abbrechen"
         }
       }
     },
@@ -42,7 +46,8 @@
     "abort": {
       "already_configured": "Diese Installations-ID ist bereits eingerichtet.",
       "reconfigure_successful": "Anmeldedaten aktualisiert. Home Assistant lädt die EKZ-Integration neu.",
-      "sms_not_pending": "Es wartet keine myEKZ-SMS-Anmeldung auf einen Code. Starten Sie einen Import, um einen neuen SMS-Code anzufordern."
+      "sms_not_pending": "Es wartet keine myEKZ-SMS-Anmeldung auf einen Code. Starten Sie einen Import, um einen neuen SMS-Code anzufordern.",
+      "reauth_cancelled": "myEKZ-SMS-Anmeldung abgebrochen. Starten Sie den Import erneut, um einen Code anzufordern."
     }
   },
   "options": {

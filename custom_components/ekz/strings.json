@@ -27,9 +27,13 @@
       },
       "reauth": {
         "title": "Enter myEKZ SMS code",
-        "description": "myEKZ sent an SMS code for the import currently waiting to log in. Enter only that code; your saved username and password will be reused. The import resumes after you submit the code. Enter it within five minutes; if it expires, run the import again for a fresh code.",
+        "description": "Enter the SMS code for the waiting import. If no code is currently pending, choose Run import and request SMS code to start an import; your saved username and password will be reused. The import resumes after you submit the code. Enter it within five minutes; if it expires, run the import again for a fresh code.",
         "data": {
           "sms_code": "SMS code"
+        },
+        "menu_options": {
+          "reauth_run_import": "Run import and request SMS code",
+          "reauth_cancel": "Cancel"
         }
       }
     },
@@ -42,7 +46,8 @@
     "abort": {
       "already_configured": "This installation ID is already configured.",
       "reconfigure_successful": "Credentials updated. Home Assistant will reload the EKZ integration.",
-      "sms_not_pending": "No EKZ SMS login is waiting for a code. Run an import to request a new SMS code."
+      "sms_not_pending": "No EKZ SMS login is waiting for a code. Run an import to request a new SMS code.",
+      "reauth_cancelled": "EKZ SMS login cancelled. Run the import again to request a code."
     }
   },
   "options": {

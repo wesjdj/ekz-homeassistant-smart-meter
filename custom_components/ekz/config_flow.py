@@ -1,6 +1,7 @@
 """Config flow for the EKZ Smart Meter integration."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import logging
@@ -121,7 +122,7 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Accept the SMS code for the login attempt already in progress."""
         entry = self._get_reauth_entry()
         importer = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
-        if importer is None or not importer.sms_code_pending:
+        if importer is None:
             return self.async_abort(reason="sms_not_pending")
 
         errors: Dict[str, str] = {}
@@ -129,13 +130,51 @@ class EkzConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             sms_code = user_input.get(CONF_SMS_CODE, "").strip()
             if not sms_code:
                 errors[CONF_SMS_CODE] = "invalid_sms_code"
-            elif importer.submit_sms_code(sms_code):
+            elif login_result := importer.submit_sms_code(sms_code):
+                if not await asyncio.shield(login_result):
+                    return self._show_reauth_menu()
                 # The importing thread is blocked inside ekzexport's SMS prompt;
                 # releasing it resumes that login without re-entering credentials.
                 return self.async_abort(reason="reauth_successful")
             else:
-                return self.async_abort(reason="sms_not_pending")
+                return self._show_reauth_menu()
 
+        if not importer.sms_code_pending:
+            return self._show_reauth_menu()
+
+        return self._show_sms_code_form(errors)
+
+    async def async_step_reauth_run_import(
+        self, _user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Start an import so myEKZ can send a fresh SMS code."""
+        entry = self._get_reauth_entry()
+        importer = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if importer is None:
+            return self.async_abort(reason="sms_not_pending")
+        if not importer.sms_code_pending:
+            self.hass.async_create_background_task(
+                importer.async_run(), name=f"ekz-reauth-import-{entry.entry_id}"
+            )
+        return self._show_sms_code_form()
+
+    async def async_step_reauth_cancel(
+        self, _user_input: Optional[Dict[str, Any]] = None
+    ) -> FlowResult:
+        """Close the SMS reauthentication prompt."""
+        return self.async_abort(reason="reauth_cancelled")
+
+    def _show_reauth_menu(self) -> FlowResult:
+        """Offer a button to start a fresh import when no code is pending."""
+        return self.async_show_menu(
+            step_id="reauth",
+            menu_options=["reauth_run_import", "reauth_cancel"],
+        )
+
+    def _show_sms_code_form(
+        self, errors: Optional[Dict[str, str]] = None
+    ) -> FlowResult:
+        """Show the code-only form while an import waits for SMS 2FA."""
         return self.async_show_form(
             step_id="reauth",
             data_schema=vol.Schema(
